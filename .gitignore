@@ -1,0 +1,43 @@
+# Terraform downloaded providers and modules
+**/.terraform/*
+
+# Terraform state — can contain passwords and other secrets
+*.tfstate
+*.tfstate.*
+
+# Saved Terraform plans
+*.tfplan
+tfplan
+
+# Local variable files — may contain secrets
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+!*.tfvars.json.example
+
+# Terraform crash logs
+crash.log
+crash.*.log
+
+# Local Terraform overrides
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Editor and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

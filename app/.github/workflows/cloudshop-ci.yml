@@ -1,0 +1,40 @@
+name: CloudShop CI
+
+on:
+  push:
+    branches: 
+        - main
+  pull_request:
+    branches: 
+        - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-python:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Check Python syntax
+        run: |
+          python3 -m py_compile \
+            app.py \
+            init_db.py \
+            dispatcher.py \
+            worker.py
+
+  build-image:
+    needs: validate-python
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Build CloudShop 
+        run: docker build --tag "cloudshop:${GITHUB_SHA}" .

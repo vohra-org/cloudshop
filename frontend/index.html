@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CloudShop</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 900px;
+      margin: 60px auto;
+      padding: 0 20px;
+      background: #f5f7fb;
+      color: #182338;
+    }
+
+    section {
+      margin-bottom: 30px;
+    }
+
+    #products {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 20px;
+    }
+
+    article {
+      background: white;
+      padding: 24px;
+      border-radius: 12px;
+      border: 1px solid #dde3ed;
+    }
+
+    button {
+      padding: 10px 18px;
+      margin: 0 8px 8px 0;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+  </style>
+</head>
+
+<body>
+  <h1>CloudShop</h1>
+  <p>Products served by ECS and PostgreSQL.</p>
+
+  <section aria-label="Account">
+    <button id="signin" disabled>Sign in</button>
+    <button id="signout" disabled>Sign out</button>
+    <button id="profile" disabled>My profile</button>
+
+    <p id="auth-status" role="status">
+      Loading sign-in settings...
+    </p>
+  </section>
+
+  <section aria-label="Products">
+    <button id="reload">Refresh products</button>
+    <p id="status" role="status"></p>
+    <div id="products"></div>
+  </section>
+
+  <script>
+    // Products are public and load independently of sign-in.
+    async function loadProducts() {
+      const status = document.getElementById("status");
+      const products = document.getElementById("products");
+      const reload = document.getElementById("reload");
+
+      reload.disabled = true;
+      status.textContent = "Loading...";
+      products.replaceChildren();
+
+      try {
+        const response = await fetch("/api/products", {
+          cache: "no-store"
+        });
+
+        if (!response.ok) {
+          throw new Error("API request failed");
+        }
+
+        const data = await response.json();
+
+        for (const product of data.products) {
+          const card = document.createElement("article");
+          const name = document.createElement("h2");
+          const price = document.createElement("p");
+
+          name.textContent = product.name;
+          price.textContent = `$${product.price}`;
+
+          card.append(name, price);
+          products.append(card);
+        }
+
+        status.textContent =
+          `${data.products.length} products loaded.`;
+
+      } catch {
+        status.textContent =
+          "Unable to load products. Try again.";
+
+      } finally {
+        reload.disabled = false;
+      }
+    }
+
+    document.getElementById("reload")
+      .addEventListener("click", loadProducts);
+
+    loadProducts();
+
+    // Cognito authorization code flow with PKCE.
+    (async function initializeAuthentication() {
+      const status = document.getElementById("auth-status");
+      const signin = document.getElementById("signin");
+      const signout = document.getElementById("signout");
+      const profile = document.getElementById("profile");
+
+      let config = null;
+
+      function base64url(bytes) {
+        return btoa(String.fromCharCode(...bytes))
+          .replace(/\+/g, "-")
+          .replace(/\//g, "_")
+          .replace(/=+$/, "");
+      }
+
+      function randomString() {
+        return base64url(
+          crypto.getRandomValues(new Uint8Array(32))
+        );
+      }
+
+      function getAccessToken() {
+        const expiresAt = Number(
+          sessionStorage.getItem("access_token_expires_at")
+        );
+
+        if (!expiresAt || Date.now() >= expiresAt) {
+          sessionStorage.removeItem("access_token");
+          sessionStorage.removeItem("access_token_expires_at");
+          return null;
+        }
+
+        return sessionStorage.getItem("access_token");
+      }
+
+      function updateButtons() {
+        const signedIn = Boolean(getAccessToken());
+
+        signin.disabled = !config;
+        signout.disabled = !config;
+        profile.disabled = !config || !signedIn;
+      }
+
+      signin.addEventListener("click", async () => {
+        if (!config) return;
+
+        signin.disabled = true;
+        status.textContent = "Opening sign-in...";
+
+        try {
+          const verifier = randomString();
+          const state = randomString();
+
+          const digest = await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(verifier)
+          );
+
+          sessionStorage.setItem("pkce_verifier", verifier);
+          sessionStorage.setItem("oauth_state", state);
+
+          const url = new URL(
+            "/oauth2/authorize",
+            config.domain
+          );
+
+          url.search = new URLSearchParams({
+            response_type: "code",
+            client_id: config.clientId,
+            redirect_uri: config.redirectUri,
+            scope: "openid email profile",
+            state,
+            code_challenge: base64url(new Uint8Array(digest)),
+            code_challenge_method: "S256"
+          }).toString();
+
+          location.assign(url.toString());
+
+        } catch {
+          status.textContent =
+            "Unable to start sign-in. Try again.";
+          updateButtons();
+        }
+      });
+
+      signout.addEventListener("click", () => {
+        if (!config) return;
+
+        sessionStorage.removeItem("access_token");
+        sessionStorage.removeItem("access_token_expires_at");
+        sessionStorage.removeItem("pkce_verifier");
+        sessionStorage.removeItem("oauth_state");
+
+        updateButtons();
+        status.textContent = "Signing out...";
+
+        const url = new URL("/logout", config.domain);
+
+        url.search = new URLSearchParams({
+          client_id: config.clientId,
+          logout_uri: config.redirectUri
+        }).toString();
+
+        location.assign(url.toString());
+      });
+
+      profile.addEventListener("click", async () => {
+        const token = getAccessToken();
+
+        if (!token) {
+          updateButtons();
+          status.textContent =
+            "Your session has expired. Please sign in.";
+          return;
+        }
+
+        profile.disabled = true;
+        status.textContent = "Loading profile...";
+
+        try {
+          const response = await fetch("/api/me", {
+            headers: {
+              Authorization: `Bearer ${token}`
+            },
+            cache: "no-store"
+          });
+
+          const data = await response.json();
+
+          if (response.status === 401) {
+            sessionStorage.removeItem("access_token");
+            sessionStorage.removeItem("access_token_expires_at");
+
+            status.textContent =
+              "Your session is invalid or expired. Please sign in.";
+            return;
+          }
+
+          if (!response.ok) {
+            throw new Error(
+              data.error || "Unable to retrieve profile."
+            );
+          }
+
+          status.textContent =
+            `Signed in as ${data.username || data.user_id}`;
+
+        } catch (error) {
+          status.textContent = error.message;
+
+        } finally {
+          updateButtons();
+        }
+      });
+
+      try {
+        const configResponse = await fetch(
+          "/auth-config.json",
+          { cache: "no-store" }
+        );
+
+        if (!configResponse.ok) {
+          throw new Error(
+            "Unable to load authentication settings."
+          );
+        }
+
+        config = await configResponse.json();
+
+        if (!config.clientId || !config.domain || !config.redirectUri) {
+          config = null;
+          throw new Error("Authentication settings are incomplete.");
+        }
+
+        const parameters = new URLSearchParams(location.search);
+
+        if (parameters.has("code") || parameters.has("error")) {
+          const code = parameters.get("code");
+          const returnedState = parameters.get("state");
+          const expectedState =
+            sessionStorage.getItem("oauth_state");
+          const verifier =
+            sessionStorage.getItem("pkce_verifier");
+
+          history.replaceState(
+            {},
+            document.title,
+            location.pathname
+          );
+
+          sessionStorage.removeItem("oauth_state");
+          sessionStorage.removeItem("pkce_verifier");
+
+          if (!expectedState || returnedState !== expectedState) {
+            throw new Error(
+              "Sign-in state validation failed. Please sign in again."
+            );
+          }
+
+          if (parameters.has("error")) {
+            throw new Error(
+              "Sign-in was cancelled or rejected."
+            );
+          }
+
+          if (!code || !verifier) {
+            throw new Error(
+              "Missing sign-in details. Please sign in again."
+            );
+          }
+
+          status.textContent = "Completing sign-in...";
+
+          const tokenResponse = await fetch(
+            `${config.domain}/oauth2/token`,
+            {
+              method: "POST",
+              headers: {
+                "Content-Type":
+                  "application/x-www-form-urlencoded"
+              },
+              body: new URLSearchParams({
+                grant_type: "authorization_code",
+                client_id: config.clientId,
+                redirect_uri: config.redirectUri,
+                code,
+                code_verifier: verifier
+              })
+            }
+          );
+
+          if (!tokenResponse.ok) {
+            throw new Error(
+              "Token exchange failed. Please sign in again."
+            );
+          }
+
+          const tokens = await tokenResponse.json();
+
+          if (
+            !tokens.access_token ||
+            !Number.isFinite(Number(tokens.expires_in)) ||
+            Number(tokens.expires_in) <= 0
+          ) {
+            throw new Error("Invalid token response.");
+          }
+
+          sessionStorage.setItem(
+            "access_token",
+            tokens.access_token
+          );
+
+          sessionStorage.setItem(
+            "access_token_expires_at",
+            String(Date.now() + Number(tokens.expires_in) * 1000)
+          );
+        }
+
+        updateButtons();
+
+        status.textContent = getAccessToken()
+          ? "Signed in. Click My profile to verify your session."
+          : "Browse products or sign in.";
+
+      } catch (error) {
+        status.textContent = error.message;
+        updateButtons();
+      }
+    })();
+  </script>
+</body>
+</html>
