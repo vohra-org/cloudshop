@@ -8,6 +8,10 @@ on:
     branches: 
         - main
   workflow_dispatch:
+  
+defaults:
+  run:
+    working-directory: ./app
 
 permissions:
   contents: read
@@ -34,10 +38,6 @@ jobs:
   build-image:
     needs: validate-python
     runs-on: ubuntu-latest
-
-    defaults:
-      run:
-        working-directory: ./app
 
     steps:
       - name: Checkout repository
