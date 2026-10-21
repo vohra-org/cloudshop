@@ -15,6 +15,9 @@ permissions:
 jobs:
   validate-python:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./app
 
     steps:
       - name: Checkout repository
@@ -32,9 +35,14 @@ jobs:
     needs: validate-python
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: ./app
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
       - name: Build CloudShop 
-        run: docker build --tag "cloudshop:${GITHUB_SHA}" .
+        run: 
+          docker build --tag "cloudshop:${GITHUB_SHA}" .
