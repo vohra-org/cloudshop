@@ -226,9 +226,12 @@ jobs:
             -lock-timeout=5m \
             -out=tfplan
 
-      - name: Terraform Apply
-        run: |
-          terraform apply \
-            -input=false \
-            -lock-timeout=5m \
-            tfplan
+      # - name: Terraform Apply
+      #   run: |
+      #     terraform apply \
+      #       -input=false \
+      #       -lock-timeout=5m \
+      #       tfplan
+    
+      - name: Terraform destroy
+        run: terraform destroy --auto-approve
