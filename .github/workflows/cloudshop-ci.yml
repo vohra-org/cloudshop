@@ -170,33 +170,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          TRACKED_FILE=$(mktemp)
-          ERROR_FILE=$(mktemp)
-          trap 'rm -f "$TRACKED_FILE" "$ERROR_FILE"' EXIT
-
-          # An initial empty state is allowed.
-          # Authentication and backend errors must still stop the job.
-          if terraform state list \
-            > "$TRACKED_FILE" \
-            2> "$ERROR_FILE"; then
-            :
-          elif grep -Fq "No state file was found" "$ERROR_FILE"; then
-            echo "No state yet. Continuing with imports."
-            : > "$TRACKED_FILE"
-          else
-            cat "$ERROR_FILE" >&2
-            exit 1
-          fi
-
-          # This repository must already exist because publishing ran first.
-          if ! grep -Fxq \
-            'aws_ecr_repository.api' "$TRACKED_FILE"; then
-
-            terraform import -input=false -lock-timeout=5m \
-              aws_ecr_repository.api \
-              cloudshop-dev-api
-          fi
-
           while read -r RESOURCE SECRET_NAME; do
             # Check metadata without retrieving secret values.
             if METADATA=$(aws secretsmanager describe-secret \
