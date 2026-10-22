@@ -117,7 +117,7 @@ jobs:
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
       TF_VAR_ecr_repository_url: "971422708437.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/${{ vars.ECR_REPOSITORY  }}"
-
+      TF_VAR_image_tag: ${{ github.sha }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6

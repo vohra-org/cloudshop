@@ -25,7 +25,6 @@ variable "vpc_cidr" {
 variable "image_tag" {
   description = "Existing image tag in the ECR repository"
   type        = string
-  default     = "v1"
 }
 
 variable "ecr_repository_url" {
