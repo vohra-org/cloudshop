@@ -209,9 +209,9 @@ jobs:
         run: |
           terraform plan -out=tfplan
       
-      # - name: Terraform Apply
-      #   run: |
-      #     terraform apply tfplan
+      - name: Terraform Apply
+        run: |
+          terraform apply tfplan
     
-      - name: Terraform destroy
-        run: terraform destroy --auto-approve
+      # - name: Terraform destroy
+      #   run: terraform destroy --auto-approve
