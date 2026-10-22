@@ -26,7 +26,7 @@ resource "aws_ecs_task_definition" "api" {
   container_definitions = jsonencode([
     {
       name      = "api"
-      image     = "${aws_ecr_repository.api.repository_url}:${var.image_tag}"
+      image     = "${var.ecr_repository_url}:${var.image_tag}"
       essential = true
 
       portMappings = [

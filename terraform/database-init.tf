@@ -17,7 +17,7 @@ resource "aws_ecs_task_definition" "database_init" {
   container_definitions = jsonencode([
     {
       name      = var.image_tag
-      image     = "${aws_ecr_repository.api.repository_url}:${var.image_tag}"
+      image     = "${var.ecr_repository_url}:${var.image_tag}"
       essential = true
 
       command = ["python", "init_db.py"]

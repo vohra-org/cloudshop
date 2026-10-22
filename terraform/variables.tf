@@ -27,3 +27,8 @@ variable "image_tag" {
   type        = string
   default     = "v1"
 }
+
+variable "ecr_repository_url" {
+  description = "ECR Repository Name"
+  type = string 
+}

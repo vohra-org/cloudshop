@@ -24,11 +24,6 @@ output "nat_gateway_id" {
   value = aws_nat_gateway.main.id
 }
 
-output "ecr_repository_url" {
-  description = "Repository URL used to tag and push the API image"
-  value       = aws_ecr_repository.api.repository_url
-}
-
 output "application_url" {
   value = "http://${aws_lb.main.dns_name}"
 }

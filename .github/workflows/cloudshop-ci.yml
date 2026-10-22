@@ -138,9 +138,7 @@ jobs:
 
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
-      TF_IN_AUTOMATION: "true"
-      TF_INPUT: "false"
-      TF_VAR_container_image: ${{ needs.publish-image.outputs.image_uri }}
+      TF_VAR_ecr_repository_url: ${{ vars.ECR_REPOSITORY  }}
 
     steps:
       - name: Checkout repository
