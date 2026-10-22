@@ -85,67 +85,6 @@ jobs:
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
-      
-      - name: Restore and import existing CloudShop resources
-        working-directory: ./terraform
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          TRACKED_FILE=$(mktemp)
-          ERROR_FILE=$(mktemp)
-          trap 'rm -f "$TRACKED_FILE" "$ERROR_FILE"' EXIT
-
-          # Read state, allowing an initial empty state.
-          if terraform state list \
-            > "$TRACKED_FILE" \
-            2> "$ERROR_FILE"; then
-            :
-          elif grep -Fq "No state file was found" "$ERROR_FILE"; then
-            : > "$TRACKED_FILE"
-          else
-            cat "$ERROR_FILE" >&2
-            exit 1
-          fi
-
-          while read -r RESOURCE SECRET_NAME; do
-            # Read metadata without retrieving secret values.
-            if METADATA=$(aws secretsmanager describe-secret \
-              --secret-id "$SECRET_NAME" \
-              --region "$AWS_REGION" \
-              --output json \
-              2> "$ERROR_FILE"); then
-              :
-            elif grep -Fq "ResourceNotFoundException" "$ERROR_FILE"; then
-              echo "$SECRET_NAME does not exist; Terraform will create it."
-              continue
-            else
-              cat "$ERROR_FILE" >&2
-              exit 1
-            fi
-
-            # Restore secrets scheduled for deletion.
-            if jq -e '.DeletedDate != null' \
-              <<< "$METADATA" > /dev/null; then
-
-              aws secretsmanager restore-secret \
-                --secret-id "$SECRET_NAME" \
-                --region "$AWS_REGION"
-            fi
-
-            # Import only when absent from state.
-            if ! grep -Fxq "$RESOURCE" "$TRACKED_FILE"; then
-              SECRET_ARN=$(jq -er '.ARN' <<< "$METADATA")
-
-              terraform import -input=false -lock-timeout=5m \
-                "$RESOURCE" \
-                "$SECRET_ARN"
-            fi
-          done <<'RESOURCES'
-          aws_secretsmanager_secret.application_database cloudshop-dev/database/application
-          aws_secretsmanager_secret.dispatcher_database cloudshop-dev/database/dispatcher
-          aws_secretsmanager_secret.worker_database cloudshop-dev/database/worker
-          RESOURCES
 
       - name: Build and push image
         id: publish
@@ -205,20 +144,36 @@ jobs:
         run: terraform validate
 
       - name: Restore and import existing CloudShop resources
+        working-directory: ./terraform
         shell: bash
         run: |
           set -euo pipefail
 
+          TRACKED_FILE=$(mktemp)
+          ERROR_FILE=$(mktemp)
+          trap 'rm -f "$TRACKED_FILE" "$ERROR_FILE"' EXIT
+
+          # Read state, allowing an initial empty state.
+          if terraform state list \
+            > "$TRACKED_FILE" \
+            2> "$ERROR_FILE"; then
+            :
+          elif grep -Fq "No state file was found" "$ERROR_FILE"; then
+            : > "$TRACKED_FILE"
+          else
+            cat "$ERROR_FILE" >&2
+            exit 1
+          fi
+
           while read -r RESOURCE SECRET_NAME; do
-            # Check metadata without retrieving secret values.
+            # Read metadata without retrieving secret values.
             if METADATA=$(aws secretsmanager describe-secret \
               --secret-id "$SECRET_NAME" \
               --region "$AWS_REGION" \
               --output json \
               2> "$ERROR_FILE"); then
               :
-            elif grep -Fq \
-              "ResourceNotFoundException" "$ERROR_FILE"; then
+            elif grep -Fq "ResourceNotFoundException" "$ERROR_FILE"; then
               echo "$SECRET_NAME does not exist; Terraform will create it."
               continue
             else
@@ -226,18 +181,16 @@ jobs:
               exit 1
             fi
 
-            # Cancel scheduled deletion when necessary.
+            # Restore secrets scheduled for deletion.
             if jq -e '.DeletedDate != null' \
               <<< "$METADATA" > /dev/null; then
-
-              echo "Restoring: $SECRET_NAME"
 
               aws secretsmanager restore-secret \
                 --secret-id "$SECRET_NAME" \
                 --region "$AWS_REGION"
             fi
 
-            # Import only when this resource is absent from state.
+            # Import only when absent from state.
             if ! grep -Fxq "$RESOURCE" "$TRACKED_FILE"; then
               SECRET_ARN=$(jq -er '.ARN' <<< "$METADATA")
 
