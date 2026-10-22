@@ -140,9 +140,9 @@ resource "aws_route_table" "public" {
 }
 
 resource "aws_route_table_association" "public" {
-  for_each = aws_subnet.public
+  for_each = local.public_subnets
 
-  subnet_id      = each.value.id
+  subnet_id      = aws_subnet.public[each.key].id
   route_table_id = aws_route_table.public.id
 }
 
@@ -159,9 +159,9 @@ resource "aws_route_table" "application" {
 }
 
 resource "aws_route_table_association" "application" {
-  for_each = aws_subnet.application
+  for_each = local.application_subnets
 
-  subnet_id      = each.value.id
+  subnet_id      = aws_subnet.application[each.key].id
   route_table_id = aws_route_table.application.id
 }
 
@@ -174,8 +174,8 @@ resource "aws_route_table" "database" {
 }
 
 resource "aws_route_table_association" "database" {
-  for_each = aws_subnet.database
+  for_each = local.database_subnets
 
-  subnet_id      = each.value.id
+  subnet_id      = aws_subnet.database[each.key].id
   route_table_id = aws_route_table.database.id
 }
