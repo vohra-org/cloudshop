@@ -141,7 +141,9 @@ jobs:
         run: terraform fmt
 
       - name: Terraform Validate
-        run: terraform validate
+        run: |
+          terraform validate
+          terraform force-unlock -force 89f3de58-b48b-c596-3646-b516aaf23939
 
       - name: Restore and import existing CloudShop resources
         working-directory: ./terraform
@@ -207,7 +209,6 @@ jobs:
       - name: Terraform Plan
         run: |
           terraform plan -out=tfplan
-          terraform force-unlock -force 89f3de58-b48b-c596-3646-b516aaf23939
       
       # - name: Terraform Apply
       #   run: |
