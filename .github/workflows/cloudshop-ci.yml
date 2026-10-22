@@ -207,7 +207,8 @@ jobs:
       - name: Terraform Plan
         run: |
           terraform plan -out=tfplan
-
+          terraform force-unlock -force 89f3de58-b48b-c596-3646-b516aaf23939
+      
       # - name: Terraform Apply
       #   run: |
       #     terraform apply tfplan
