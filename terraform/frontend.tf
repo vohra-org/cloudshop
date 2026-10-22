@@ -32,8 +32,8 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "frontend" {
 resource "aws_s3_object" "index" {
   bucket        = aws_s3_bucket.frontend.id
   key           = "index.html"
-  source        = "${path.module}/frontend/index.html"
-  source_hash   = filemd5("${path.module}/frontend/index.html")
+  source        = "${path.module}/../frontend/index.html"
+  source_hash   = filemd5("${path.module}/../frontend/index.html")
   content_type  = "text/html"
   cache_control = "public, max-age=60"
 }
