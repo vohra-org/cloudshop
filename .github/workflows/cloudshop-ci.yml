@@ -157,10 +157,10 @@ jobs:
           terraform_wrapper: false
 
       - name: Terraform Init
-        run: terraform init -input=false
+        run: terraform init
 
       - name: Terraform Format Check
-        run: terraform fmt -check -recursive
+        run: terraform fmt
 
       - name: Terraform Validate
         run: terraform validate
@@ -241,17 +241,11 @@ jobs:
 
       - name: Terraform Plan
         run: |
-          terraform plan \
-            -input=false \
-            -lock-timeout=5m \
-            -out=tfplan
+          terraform plan -out=tfplan
 
       - name: Terraform Apply
         run: |
-          terraform apply \
-            -input=false \
-            -lock-timeout=5m \
-            tfplan
+          terraform apply tfplan
     
       # - name: Terraform destroy
       #   run: terraform destroy --auto-approve

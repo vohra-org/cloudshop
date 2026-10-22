@@ -30,5 +30,5 @@ variable "image_tag" {
 
 variable "ecr_repository_url" {
   description = "ECR Repository Name"
-  type = string 
+  type        = string
 }
