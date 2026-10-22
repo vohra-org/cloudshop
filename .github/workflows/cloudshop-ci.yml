@@ -2,23 +2,25 @@ name: CloudShop CI
 
 on:
   push:
-    branches: 
-        - main
+    branches:
+      - main
   pull_request:
-    branches: 
-        - main
+    branches:
+      - main
   workflow_dispatch:
-  
-defaults:
-  run:
-    working-directory: ./app
 
 permissions:
   contents: read
 
+# Prevent overlapping releases.
+concurrency:
+  group: cloudshop-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   validate-python:
     runs-on: ubuntu-latest
+
     defaults:
       run:
         working-directory: ./app
@@ -39,22 +41,32 @@ jobs:
     needs: validate-python
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: ./app
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Build CloudShop 
-        run: 
-          docker build --tag "cloudshop:${GITHUB_SHA}" .
-  
+      - name: Build CloudShop
+        run: docker build --tag "cloudshop:${GITHUB_SHA}" .
+
   publish-image:
     needs: build-image
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
 
     permissions:
       contents: read
       id-token: write
+
+    defaults:
+      run:
+        working-directory: ./app
+
+    outputs:
+      image_uri: ${{ steps.publish.outputs.image_uri }}
 
     env:
       ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
@@ -75,19 +87,23 @@ jobs:
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Build and push image
+        id: publish
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
         run: |
+          set -euo pipefail
+
           IMAGE_URI="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
 
           docker build --tag "$IMAGE_URI" .
           docker push "$IMAGE_URI"
 
+          echo "image_uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
           echo "Published image: $IMAGE_URI"
-      
+
   terraform-deploy:
     needs: publish-image
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
 
     permissions:
@@ -98,14 +114,11 @@ jobs:
       run:
         working-directory: ./terraform
 
-    # concurrency:
-    #   group: cloudshop-dev-terraform
-    #   cancel-in-progress: false
-
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
-      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-      IMAGE_TAG: ${{ github.sha }}
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      TF_VAR_container_image: ${{ needs.publish-image.outputs.image_uri }}
 
     steps:
       - name: Checkout repository
@@ -121,48 +134,70 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: ${{ vars.TERRAFORM_VERSION }}
-
-      # - name: Set container image
-      #   run: |
-      #     echo "TF_VAR_container_image=971422708437.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}:${IMAGE_TAG}" \
-      #       >> "$GITHUB_ENV"
+          terraform_wrapper: false
 
       - name: Terraform Init
-        run: terraform init
+        run: terraform init -input=false
 
       - name: Terraform Format Check
         run: terraform fmt -check -recursive
 
       - name: Terraform Validate
         run: terraform validate
-      
+
       - name: Restore and import existing CloudShop resources
-        working-directory: ./terraform
         shell: bash
-        env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
         run: |
           set -euo pipefail
 
-          # Capture tracked resources. Fail if state cannot be read.
-          terraform state list > tracked-resources.txt
+          TRACKED_FILE=$(mktemp)
+          ERROR_FILE=$(mktemp)
+          trap 'rm -f "$TRACKED_FILE" "$ERROR_FILE"' EXIT
 
-          # Import the existing ECR repository if not already tracked.
-          if ! grep -Fxq 'aws_ecr_repository.api' tracked-resources.txt; then
+          # An initial empty state is allowed.
+          # Authentication and backend errors must still stop the job.
+          if terraform state list \
+            > "$TRACKED_FILE" \
+            2> "$ERROR_FILE"; then
+            :
+          elif grep -Fq "No state file was found" "$ERROR_FILE"; then
+            echo "No state yet. Continuing with imports."
+            : > "$TRACKED_FILE"
+          else
+            cat "$ERROR_FILE" >&2
+            exit 1
+          fi
+
+          # This repository must already exist because publishing ran first.
+          if ! grep -Fxq \
+            'aws_ecr_repository.api' "$TRACKED_FILE"; then
+
             terraform import -input=false -lock-timeout=5m \
               aws_ecr_repository.api \
               cloudshop-dev-api
           fi
 
-          # Restore the existing secrets and import if not tracked.
           while read -r RESOURCE SECRET_NAME; do
-            METADATA=$(aws secretsmanager describe-secret \
+            # Check metadata without retrieving secret values.
+            if METADATA=$(aws secretsmanager describe-secret \
               --secret-id "$SECRET_NAME" \
               --region "$AWS_REGION" \
-              --output json)
+              --output json \
+              2> "$ERROR_FILE"); then
+              :
+            elif grep -Fq \
+              "ResourceNotFoundException" "$ERROR_FILE"; then
+              echo "$SECRET_NAME does not exist; Terraform will create it."
+              continue
+            else
+              cat "$ERROR_FILE" >&2
+              exit 1
+            fi
 
+            # Cancel scheduled deletion when necessary.
             if jq -e '.DeletedDate != null' \
               <<< "$METADATA" > /dev/null; then
+
               echo "Restoring: $SECRET_NAME"
 
               aws secretsmanager restore-secret \
@@ -170,9 +205,10 @@ jobs:
                 --region "$AWS_REGION"
             fi
 
-            SECRET_ARN=$(jq -r '.ARN' <<< "$METADATA")
+            # Import only when this resource is absent from state.
+            if ! grep -Fxq "$RESOURCE" "$TRACKED_FILE"; then
+              SECRET_ARN=$(jq -er '.ARN' <<< "$METADATA")
 
-            if ! grep -Fxq "$RESOURCE" tracked-resources.txt; then
               terraform import -input=false -lock-timeout=5m \
                 "$RESOURCE" \
                 "$SECRET_ARN"
@@ -183,10 +219,16 @@ jobs:
           aws_secretsmanager_secret.worker_database cloudshop-dev/database/worker
           RESOURCES
 
-          rm tracked-resources.txt
-
       - name: Terraform Plan
-        run: terraform plan -out=tfplan
+        run: |
+          terraform plan \
+            -input=false \
+            -lock-timeout=5m \
+            -out=tfplan
 
       - name: Terraform Apply
-        run: terraform apply tfplan
+        run: |
+          terraform apply \
+            -input=false \
+            -lock-timeout=5m \
+            tfplan
