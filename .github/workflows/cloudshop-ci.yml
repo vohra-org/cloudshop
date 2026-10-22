@@ -135,6 +135,55 @@ jobs:
 
       - name: Terraform Validate
         run: terraform validate
+      
+      - name: Restore and import existing CloudShop resources
+        working-directory: ./terraform
+        shell: bash
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          set -euo pipefail
+
+          # Capture tracked resources. Fail if state cannot be read.
+          terraform state list > tracked-resources.txt
+
+          # Import the existing ECR repository if not already tracked.
+          if ! grep -Fxq 'aws_ecr_repository.api' tracked-resources.txt; then
+            terraform import -input=false -lock-timeout=5m \
+              aws_ecr_repository.api \
+              cloudshop-dev-api
+          fi
+
+          # Restore the existing secrets and import if not tracked.
+          while read -r RESOURCE SECRET_NAME; do
+            METADATA=$(aws secretsmanager describe-secret \
+              --secret-id "$SECRET_NAME" \
+              --region "$AWS_REGION" \
+              --output json)
+
+            if jq -e '.DeletedDate != null' \
+              <<< "$METADATA" > /dev/null; then
+              echo "Restoring: $SECRET_NAME"
+
+              aws secretsmanager restore-secret \
+                --secret-id "$SECRET_NAME" \
+                --region "$AWS_REGION"
+            fi
+
+            SECRET_ARN=$(jq -r '.ARN' <<< "$METADATA")
+
+            if ! grep -Fxq "$RESOURCE" tracked-resources.txt; then
+              terraform import -input=false -lock-timeout=5m \
+                "$RESOURCE" \
+                "$SECRET_ARN"
+            fi
+          done <<'RESOURCES'
+          aws_secretsmanager_secret.application_database cloudshop-dev/database/application
+          aws_secretsmanager_secret.dispatcher_database cloudshop-dev/database/dispatcher
+          aws_secretsmanager_secret.worker_database cloudshop-dev/database/worker
+          RESOURCES
+
+          rm tracked-resources.txt
 
       - name: Terraform Plan
         run: terraform plan -out=tfplan
