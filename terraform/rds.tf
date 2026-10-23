@@ -31,12 +31,8 @@ resource "aws_db_instance" "main" {
   publicly_accessible = false
   multi_az            = false
 
-  backup_retention_period = 1
-
-  deletion_protection = true
-  skip_final_snapshot = false
-
-  final_snapshot_identifier = "${local.name}-postgres-final"
+  deletion_protection = false
+  skip_final_snapshot = true
 
   tags = {
     Name = "${local.name}-postgres"

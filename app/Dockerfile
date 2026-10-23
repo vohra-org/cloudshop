@@ -4,7 +4,7 @@ WORKDIR /app
 
 ENV PYTHONUNBUFFERED=1
 
-RUN pip install --no-cache-dir flask gunicorn boto3 "psycopg[binary]>=3.2,<4" "PyJWT[crypto]>=2.10,<3"
+RUN pip install flask gunicorn boto3 "psycopg[binary]>=3.2,<4" "PyJWT[crypto]>=2.10,<3"
 
 COPY app.py init_db.py background_db.py dispatcher.py worker.py ./
 

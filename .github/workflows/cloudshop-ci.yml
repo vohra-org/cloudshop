@@ -12,10 +12,10 @@ on:
 permissions:
   contents: read
 
-# Prevent overlapping releases.
-concurrency:
-  group: cloudshop-${{ github.ref }}
-  cancel-in-progress: false
+# # Prevent overlapping releases.
+# concurrency:
+#   group: cloudshop-${{ github.ref }}
+#   cancel-in-progress: false
 
 jobs:
   validate-python:
@@ -44,13 +44,28 @@ jobs:
     defaults:
       run:
         working-directory: ./app
-
+  
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
       - name: Build CloudShop
         run: docker build --tag "cloudshop:${GITHUB_SHA}" .
+
+      - name: Save Docker image
+        run: |
+          docker save \
+            --output "$RUNNER_TEMP/cloudshop.tar" \
+            "cloudshop:${GITHUB_SHA}"
+              
+      - name: Upload Docker image
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-build
+          path: ${{ runner.temp }}/cloudshop.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
   publish-image:
     needs: build-image
@@ -67,10 +82,10 @@ jobs:
 
     outputs:
       image_uri: ${{ steps.publish.outputs.image_uri }}
+      ecr_repository_url : ${{ steps.publish.outputs.ecr_repository_url }}
 
     env:
       ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
-      IMAGE_TAG: ${{ github.sha }}
 
     steps:
       - name: Checkout repository
@@ -85,20 +100,30 @@ jobs:
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
+      
+      - name: Download Docker image
+        uses: actions/download-artifact@v4
+        with:
+          name: docker-build
+          path: ${{ runner.temp }}/docker-build
 
-      - name: Build and push image
+      - name: Load, tag, and push image
         id: publish
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
         run: |
           set -euo pipefail
 
+          docker load \
+            --input "$RUNNER_TEMP/docker-build/cloudshop.tar"
+
           IMAGE_URI="${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
 
-          docker build --tag "$IMAGE_URI" .
+          docker tag "cloudshop:${IMAGE_TAG}" "$IMAGE_URI"
 
           docker push "$IMAGE_URI"
 
+          echo "ecr_repository_url=${ECR_REGISTRY}/${ECR_REPOSITORY}" >> "$GITHUB_OUTPUT"
           echo "image_uri=$IMAGE_URI" >> "$GITHUB_OUTPUT"
           echo "Published image: $IMAGE_URI"
 
@@ -117,8 +142,9 @@ jobs:
 
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
-      TF_VAR_ecr_repository_url: "971422708437.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com/${{ vars.ECR_REPOSITORY  }}"
+      TF_VAR_ecr_repository_url: ${{ needs.publish-image.outputs.ecr_repository_url }}
       TF_VAR_image_tag: ${{ github.sha }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -210,9 +236,9 @@ jobs:
         run: |
           terraform plan -out=tfplan
       
-      # - name: Terraform Apply
-      #   run: |
-      #     terraform apply tfplan
+      - name: Terraform Apply
+        run: |
+          terraform apply tfplan
     
-      - name: Terraform destroy
-        run: terraform destroy --auto-approve
+      # - name: Terraform destroy
+      #   run: terraform destroy --auto-approve
