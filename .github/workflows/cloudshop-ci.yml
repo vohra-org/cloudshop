@@ -86,6 +86,7 @@ jobs:
 
     env:
       ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      IMAGE_TAG: ${{ github.sha }}
 
     steps:
       - name: Checkout repository
